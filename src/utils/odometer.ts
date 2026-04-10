@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, parseISO } from "date-fns";
+import { differenceInCalendarDays, isValid, parseISO } from "date-fns";
 
 import type { OdometerRecord, ServiceLog } from "@/types/domain";
 
@@ -25,6 +25,13 @@ export const getAverageDailyDistance = (
       odometer: log.odometer,
     })),
   ]
+    .filter((item) => {
+      if (!item.date || !Number.isFinite(item.odometer)) {
+        return false;
+      }
+
+      return isValid(parseISO(item.date));
+    })
     .sort((left, right) => left.date.localeCompare(right.date))
     .filter((item, index, array) =>
       index === 0 || item.date !== array[index - 1].date || item.odometer !== array[index - 1].odometer,

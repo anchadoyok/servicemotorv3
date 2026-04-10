@@ -1,4 +1,4 @@
-import { addDays, format, isToday, parseISO } from "date-fns";
+import { addDays, format, isToday, isValid, parseISO } from "date-fns";
 
 export const toDateKey = (date: Date) => format(date, "yyyy-MM-dd");
 
@@ -16,13 +16,30 @@ export const shiftDate = (date: Date, amount: number) => addDays(date, amount);
 
 export const isDateToday = (date: Date) => isToday(date);
 
-export const formatDate = (value: Date | string, dateFormat = "d MMM yyyy") =>
-  format(typeof value === "string" ? parseISO(value) : value, dateFormat);
+export const formatDate = (value?: Date | string | null, dateFormat = "d MMM yyyy") => {
+  if (!value) {
+    return "-";
+  }
+
+  const parsed = typeof value === "string" ? parseISO(value) : value;
+
+  if (!isValid(parsed)) {
+    return "-";
+  }
+
+  return format(parsed, dateFormat);
+};
 
 export const toDateInputValue = (value?: Date | string | null) => {
   if (!value) {
     return "";
   }
 
-  return format(typeof value === "string" ? parseISO(value) : value, "yyyy-MM-dd");
+  const parsed = typeof value === "string" ? parseISO(value) : value;
+
+  if (!isValid(parsed)) {
+    return "";
+  }
+
+  return format(parsed, "yyyy-MM-dd");
 };

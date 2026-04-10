@@ -24,8 +24,21 @@ export const OdometerChart = ({
       source: "service",
     })),
   ]
+    .filter((item) => Boolean(item.date) && Number.isFinite(item.odometer))
     .sort((left, right) => left.date.localeCompare(right.date))
     .slice(-12);
+
+  if (data.length === 0) {
+    return (
+      <Card>
+        <div className="mb-2">
+          <h3 className="text-lg font-semibold text-stone-950">Odometer trend</h3>
+          <p className="text-sm text-stone-500">Combined view of manual odometer inputs and service visits.</p>
+        </div>
+        <p className="text-sm text-stone-500">No valid odometer points are available to draw the chart yet.</p>
+      </Card>
+    );
+  }
 
   return (
     <Card>
@@ -43,7 +56,7 @@ export const OdometerChart = ({
               </linearGradient>
             </defs>
             <CartesianGrid stroke="#e7e5e4" strokeDasharray="4 4" />
-            <XAxis dataKey="date" tickFormatter={(value: string) => formatDate(value, "")} />
+            <XAxis dataKey="date" tickFormatter={(value: string) => formatDate(value, "dd MMM")} />
             <YAxis tickFormatter={(value: number) => formatNumber(value)} />
             <Tooltip
               formatter={(value: number) => [`${formatNumber(value)} km`, "Odometer"]}
