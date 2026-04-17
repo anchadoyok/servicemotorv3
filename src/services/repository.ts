@@ -360,51 +360,27 @@ const demoRepository: Repository = {
   },
 };
 
+// Fixed owner ID — no auth needed, works on all devices
+const OWNER_ID = "2de38b1d-5edb-4c3e-9762-00f7a7e9f5d6";
+
+const OWNER_PROFILE: Profile = {
+  id: OWNER_ID,
+  isAnonymous: false,
+  displayName: "Owner",
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+};
+
 const supabaseRepository: Repository = {
   async ensureSession() {
-    if (!supabase) {
-      throw new Error("Supabase client unavailable");
-    }
-
-    const { data: sessionData } = await supabase.auth.getSession();
-    const existingSession = sessionData.session;
-
-    const session =
-      existingSession ??
-      (
-        await supabase.auth.signInAnonymously({
-          options: {
-            data: {
-              display_name: "Anonymous rider",
-            },
-          },
-        })
-      ).data.session;
-
-    if (!session?.user) {
-      throw new Error("Unable to create anonymous session");
-    }
-
-    const { data, error } = await supabase.from("profiles").select("*").eq("id", session.user.id).single();
-    if (error) {
-      throw error;
-    }
-
-    return {
-      id: data.id,
-      isAnonymous: data.is_anonymous,
-      displayName: data.display_name,
-      createdAt: data.created_at,
-      updatedAt: data.updated_at,
-    };
+    return OWNER_PROFILE;
   },
-  async getSnapshot(userId) {
+  async getSnapshot(_userId) {
     if (!supabase) {
       throw new Error("Supabase client unavailable");
     }
 
     const [
-      profilesResult,
       motorcyclesResult,
       componentsResult,
       logsResult,
@@ -412,7 +388,6 @@ const supabaseRepository: Repository = {
       odometerResult,
       fuelLogsResult,
     ] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", userId).single(),
       supabase.from("motorcycles").select("*").order("created_at", { ascending: false }),
       supabase.from("service_components").select("*"),
       supabase.from("service_logs").select("*").order("service_date", { ascending: false }),
@@ -422,7 +397,6 @@ const supabaseRepository: Repository = {
     ]);
 
     for (const result of [
-      profilesResult,
       motorcyclesResult,
       componentsResult,
       logsResult,
@@ -450,13 +424,7 @@ const supabaseRepository: Repository = {
     });
 
     return {
-      profile: {
-        id: profilesResult.data.id,
-        isAnonymous: profilesResult.data.is_anonymous,
-        displayName: profilesResult.data.display_name,
-        createdAt: profilesResult.data.created_at,
-        updatedAt: profilesResult.data.updated_at,
-      },
+      profile: OWNER_PROFILE,
       motorcycles: motorcycles.map(toCamelMotorcycle),
       serviceComponents: components.map(toCamelComponent),
       serviceLogs: logs.map((row) => toCamelServiceLog(row, linkMap.get(row.id) ?? [])),

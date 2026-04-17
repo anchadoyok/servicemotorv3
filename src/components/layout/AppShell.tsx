@@ -37,7 +37,7 @@ export const AppShell = () => {
             <Card className="hidden min-w-52 p-4 sm:block">
               <p className="text-xs uppercase tracking-[0.14em] text-stone-500">Session</p>
               <p className="mt-1 font-semibold text-stone-900">{profile?.displayName ?? "Anonymous rider"}</p>
-              <p className="mt-1 text-xs text-stone-500">Anonymous auth is enabled for fast onboarding.</p>
+              <p className="mt-1 text-xs text-stone-500">Data synced via Supabase.</p>
             </Card>
           </div>
 
