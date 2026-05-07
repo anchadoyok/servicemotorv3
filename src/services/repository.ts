@@ -1,7 +1,10 @@
 import { getTemplateComponents } from "@/constants/componentTemplates";
 import { demoSeed } from "@/lib/demoData";
+import { isFirebaseConfigured } from "@/lib/firebase";
 import { supabase, isSupabaseConfigured } from "@/lib/supabase";
 import { generateId } from "@/lib/utils";
+import { firebaseRepository } from "@/services/firebaseRepository";
+import { OWNER_PROFILE, type AppDataSnapshot, type Repository } from "@/services/repositoryTypes";
 import { getPricePerLiter } from "@/utils/fuel";
 import type {
   FuelLog,
@@ -10,38 +13,14 @@ import type {
   MotorcycleFormValues,
   OdometerFormValues,
   OdometerRecord,
-  Profile,
   ServiceComponent,
   ServiceLog,
   ServiceLogFormValues,
 } from "@/types/domain";
 
-interface AppDataSnapshot {
-  profile: Profile;
-  motorcycles: Motorcycle[];
-  serviceComponents: ServiceComponent[];
-  serviceLogs: ServiceLog[];
-  odometerRecords: OdometerRecord[];
-  fuelLogs: FuelLog[];
-}
+type DataSource = "firebase" | "supabase" | "demo";
 
-interface Repository {
-  ensureSession(): Promise<Profile>;
-  getSnapshot(userId: string): Promise<AppDataSnapshot>;
-  createMotorcycle(userId: string, values: MotorcycleFormValues): Promise<Motorcycle>;
-  updateMotorcycle(id: string, values: MotorcycleFormValues): Promise<Motorcycle>;
-  deleteMotorcycle(id: string): Promise<void>;
-  updateServiceComponent(component: ServiceComponent): Promise<ServiceComponent>;
-  createServiceLog(userId: string, motorcycleId: string, values: ServiceLogFormValues): Promise<ServiceLog>;
-  updateServiceLog(id: string, values: ServiceLogFormValues): Promise<ServiceLog>;
-  deleteServiceLog(id: string): Promise<void>;
-  createOdometerRecord(userId: string, motorcycleId: string, values: OdometerFormValues): Promise<OdometerRecord>;
-  updateOdometerRecord(id: string, values: OdometerFormValues): Promise<OdometerRecord>;
-  deleteOdometerRecord(id: string): Promise<void>;
-  createFuelLog(userId: string, motorcycleId: string, values: FuelLogFormValues): Promise<FuelLog>;
-  updateFuelLog(id: string, values: FuelLogFormValues): Promise<FuelLog>;
-  deleteFuelLog(id: string): Promise<void>;
-}
+const requestedDataSource = import.meta.env.VITE_DATA_SOURCE as DataSource | undefined;
 
 const storageKey = "motorcycle-tracker-demo-db";
 
@@ -358,17 +337,6 @@ const demoRepository: Repository = {
     snapshot.fuelLogs = snapshot.fuelLogs.filter((fuelLog) => fuelLog.id !== id);
     saveDemoSnapshot(snapshot);
   },
-};
-
-// Fixed owner ID — no auth needed, works on all devices
-const OWNER_ID = "2de38b1d-5edb-4c3e-9762-00f7a7e9f5d6";
-
-const OWNER_PROFILE: Profile = {
-  id: OWNER_ID,
-  isAnonymous: false,
-  displayName: "Owner",
-  createdAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
 };
 
 const supabaseRepository: Repository = {
@@ -730,4 +698,84 @@ const supabaseRepository: Repository = {
   },
 };
 
-export const repository: Repository = isSupabaseConfigured ? supabaseRepository : demoRepository;
+const withFallback = (primary: Repository, fallback: Repository, label: string, fallbackLabel: string): Repository => {
+  const run = async <T>(operation: string, primaryCall: () => Promise<T>, fallbackCall: () => Promise<T>) => {
+    try {
+      return await primaryCall();
+    } catch (error) {
+      console.warn(`${label} ${operation} failed; falling back to ${fallbackLabel}.`, error);
+      return fallbackCall();
+    }
+  };
+
+  return {
+    ensureSession: () => run("ensureSession", () => primary.ensureSession(), () => fallback.ensureSession()),
+    getSnapshot: (userId) => run("getSnapshot", () => primary.getSnapshot(userId), () => fallback.getSnapshot(userId)),
+    createMotorcycle: (userId, values) =>
+      run("createMotorcycle", () => primary.createMotorcycle(userId, values), () => fallback.createMotorcycle(userId, values)),
+    updateMotorcycle: (id, values) =>
+      run("updateMotorcycle", () => primary.updateMotorcycle(id, values), () => fallback.updateMotorcycle(id, values)),
+    deleteMotorcycle: (id) => run("deleteMotorcycle", () => primary.deleteMotorcycle(id), () => fallback.deleteMotorcycle(id)),
+    updateServiceComponent: (component) =>
+      run(
+        "updateServiceComponent",
+        () => primary.updateServiceComponent(component),
+        () => fallback.updateServiceComponent(component),
+      ),
+    createServiceLog: (userId, motorcycleId, values) =>
+      run(
+        "createServiceLog",
+        () => primary.createServiceLog(userId, motorcycleId, values),
+        () => fallback.createServiceLog(userId, motorcycleId, values),
+      ),
+    updateServiceLog: (id, values) =>
+      run("updateServiceLog", () => primary.updateServiceLog(id, values), () => fallback.updateServiceLog(id, values)),
+    deleteServiceLog: (id) => run("deleteServiceLog", () => primary.deleteServiceLog(id), () => fallback.deleteServiceLog(id)),
+    createOdometerRecord: (userId, motorcycleId, values) =>
+      run(
+        "createOdometerRecord",
+        () => primary.createOdometerRecord(userId, motorcycleId, values),
+        () => fallback.createOdometerRecord(userId, motorcycleId, values),
+      ),
+    updateOdometerRecord: (id, values) =>
+      run(
+        "updateOdometerRecord",
+        () => primary.updateOdometerRecord(id, values),
+        () => fallback.updateOdometerRecord(id, values),
+      ),
+    deleteOdometerRecord: (id) =>
+      run("deleteOdometerRecord", () => primary.deleteOdometerRecord(id), () => fallback.deleteOdometerRecord(id)),
+    createFuelLog: (userId, motorcycleId, values) =>
+      run(
+        "createFuelLog",
+        () => primary.createFuelLog(userId, motorcycleId, values),
+        () => fallback.createFuelLog(userId, motorcycleId, values),
+      ),
+    updateFuelLog: (id, values) =>
+      run("updateFuelLog", () => primary.updateFuelLog(id, values), () => fallback.updateFuelLog(id, values)),
+    deleteFuelLog: (id) => run("deleteFuelLog", () => primary.deleteFuelLog(id), () => fallback.deleteFuelLog(id)),
+  };
+};
+
+const resolveRepository = (): Repository => {
+  if (requestedDataSource === "firebase") {
+    if (isFirebaseConfigured) {
+      return withFallback(
+        firebaseRepository,
+        isSupabaseConfigured ? supabaseRepository : demoRepository,
+        "Firebase",
+        isSupabaseConfigured ? "Supabase" : "demo data",
+      );
+    }
+
+    return isSupabaseConfigured ? supabaseRepository : demoRepository;
+  }
+
+  if (requestedDataSource === "supabase") {
+    return isSupabaseConfigured ? supabaseRepository : demoRepository;
+  }
+
+  return isSupabaseConfigured ? supabaseRepository : demoRepository;
+};
+
+export const repository: Repository = resolveRepository();
